@@ -113,6 +113,26 @@ var adoNetAuthMap = map[string]string{
 	"active directory workload identity": ActiveDirectoryWorkloadIdentity,
 }
 
+var supportedWorkflows = []string{
+	ActiveDirectoryApplication,
+	ActiveDirectoryServicePrincipal,
+	ActiveDirectoryDefault,
+	ActiveDirectoryIntegrated,
+	ActiveDirectoryInteractive,
+	ActiveDirectoryManagedIdentity,
+	ActiveDirectoryMSI,
+	ActiveDirectoryPassword,
+	ActiveDirectoryAzCli,
+	ActiveDirectoryDeviceCode,
+	ActiveDirectoryAzureDeveloperCli,
+	ActiveDirectoryAzurePipelines,
+	ActiveDirectoryEnvironment,
+	ActiveDirectoryWorkloadIdentity,
+	ActiveDirectoryClientAssertion,
+	ActiveDirectoryOnBehalfOf,
+	ActiveDirectoryServicePrincipalAccessToken,
+}
+
 func (p *azureFedAuthConfig) validateParameters(params map[string]string) error {
 
 	// msdsn trims semicolon-style values but not URL query values, so a URL DSN
@@ -135,26 +155,33 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 
 	p.applicationClientID = params["applicationclientid"]
 
-	switch {
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryPassword):
+	for _, workflow := range supportedWorkflows {
+		if strings.EqualFold(fedAuthWorkflow, workflow) {
+			p.fedAuthWorkflow = workflow
+			break
+		}
+	}
+
+	switch p.fedAuthWorkflow {
+	case ActiveDirectoryPassword:
 		if p.applicationClientID == "" {
 			return errors.New("applicationclientid parameter is required for " + ActiveDirectoryPassword)
 		}
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		p.user = params["user id"]
 		p.password = params["password"]
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryIntegrated):
+	case ActiveDirectoryIntegrated:
 		// Active Directory Integrated authentication is not fully supported:
 		// you can only use this by also implementing an a token provider
 		// and supplying it via ActiveDirectoryTokenProvider in the Connection.
 		p.adalWorkflow = mssql.FedAuthADALWorkflowIntegrated
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryManagedIdentity) || strings.EqualFold(fedAuthWorkflow, ActiveDirectoryMSI):
+	case ActiveDirectoryManagedIdentity, ActiveDirectoryMSI:
 		// When using MSI, to request a specific client ID or user-assigned identity,
 		// provide the ID in the "user id" parameter
 		p.adalWorkflow = mssql.FedAuthADALWorkflowMSI
 		p.resourceID = params["resource id"]
 		p.clientID, _ = splitTenantAndClientID(params["user id"])
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryApplication) || strings.EqualFold(fedAuthWorkflow, ActiveDirectoryServicePrincipal):
+	case ActiveDirectoryApplication, ActiveDirectoryServicePrincipal:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		// Split the clientID@tenantID format
 		// If no tenant is provided we'll use the one from the server
@@ -170,9 +197,9 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 		if p.certificatePath == "" && p.clientSecret == "" {
 			return errors.New("Must provide 'password' parameter when using ActiveDirectoryApplication authentication without cert/key credentials")
 		}
-	case isPasswordWorkflowAuth(fedAuthWorkflow):
+	case ActiveDirectoryDefault, ActiveDirectoryAzCli, ActiveDirectoryDeviceCode, ActiveDirectoryAzureDeveloperCli, ActiveDirectoryEnvironment:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryInteractive):
+	case ActiveDirectoryInteractive:
 		if p.applicationClientID == "" {
 			return errors.New("applicationclientid parameter is required for " + ActiveDirectoryInteractive)
 		}
@@ -180,7 +207,7 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 		p.user = params["user id"]
 		// we don't really have a password but we need to use some value.
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryServicePrincipalAccessToken):
+	case ActiveDirectoryServicePrincipalAccessToken:
 		p.fedAuthLibrary = mssql.FedAuthLibrarySecurityToken
 		p.adalWorkflow = mssql.FedAuthADALWorkflowNone
 		p.password = params["password"]
@@ -188,7 +215,7 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 		if p.password == "" {
 			return errors.New("Must provide 'password' parameter when using ActiveDirectoryServicePrincipalAccessToken authentication")
 		}
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryAzurePipelines):
+	case ActiveDirectoryAzurePipelines:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		// Split the clientID@tenantID format from connection string
 		p.clientID, p.tenantID = splitTenantAndClientID(params["user id"])
@@ -220,7 +247,7 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 		if p.systemAccessToken == "" {
 			return errors.New("Must provide 'systemtoken' parameter or set SYSTEM_ACCESSTOKEN environment variable when using ActiveDirectoryAzurePipelines authentication")
 		}
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryClientAssertion):
+	case ActiveDirectoryClientAssertion:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		// Split the clientID@tenantID format
 		p.clientID, p.tenantID = splitTenantAndClientID(params["user id"])
@@ -231,14 +258,14 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 		if p.clientAssertion == "" {
 			return errors.New("Must provide 'clientassertion' parameter when using ActiveDirectoryClientAssertion authentication")
 		}
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryWorkloadIdentity):
+	case ActiveDirectoryWorkloadIdentity:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		// Split the clientID@tenantID format if provided
 		// If no user id is provided, the credential will use environment variables
 		if userID := params["user id"]; userID != "" {
 			p.clientID, p.tenantID = splitTenantAndClientID(userID)
 		}
-	case strings.EqualFold(fedAuthWorkflow, ActiveDirectoryOnBehalfOf):
+	case ActiveDirectoryOnBehalfOf:
 		p.adalWorkflow = mssql.FedAuthADALWorkflowPassword
 		// Split the clientID@tenantID format
 		p.clientID, p.tenantID = splitTenantAndClientID(params["user id"])
@@ -259,13 +286,12 @@ func (p *azureFedAuthConfig) validateParameters(params map[string]string) error 
 	default:
 		return fmt.Errorf("Invalid federated authentication type '%s': expected one of %+v",
 			fedAuthWorkflow,
-			[]string{ActiveDirectoryApplication, ActiveDirectoryServicePrincipal, ActiveDirectoryDefault, ActiveDirectoryIntegrated, ActiveDirectoryInteractive, ActiveDirectoryManagedIdentity, ActiveDirectoryMSI, ActiveDirectoryPassword, ActiveDirectoryAzCli, ActiveDirectoryDeviceCode, ActiveDirectoryAzureDeveloperCli, ActiveDirectoryAzurePipelines, ActiveDirectoryEnvironment, ActiveDirectoryWorkloadIdentity, ActiveDirectoryClientAssertion, ActiveDirectoryOnBehalfOf})
+			supportedWorkflows)
 	}
 
 	// Parse common credential options that apply to multiple auth types
 	p.parseCommonCredentialOptions(params)
 
-	p.fedAuthWorkflow = fedAuthWorkflow
 	return nil
 }
 
@@ -305,24 +331,6 @@ func (p *azureFedAuthConfig) parseCommonCredentialOptions(params map[string]stri
 	if sendCertChain := params["sendcertificatechain"]; sendCertChain != "" {
 		p.sendCertificateChain = strings.EqualFold(sendCertChain, "true") || sendCertChain == "1"
 	}
-}
-
-// isPasswordWorkflowAuth checks if the federated auth workflow uses the password workflow
-func isPasswordWorkflowAuth(workflow string) bool {
-	passwordWorkflows := []string{
-		ActiveDirectoryDefault,
-		ActiveDirectoryAzCli,
-		ActiveDirectoryDeviceCode,
-		ActiveDirectoryAzureDeveloperCli,
-		ActiveDirectoryEnvironment,
-	}
-
-	for _, w := range passwordWorkflows {
-		if strings.EqualFold(workflow, w) {
-			return true
-		}
-	}
-	return false
 }
 
 func splitTenantAndClientID(user string) (string, string) {

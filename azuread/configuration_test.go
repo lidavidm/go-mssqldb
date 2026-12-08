@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
 )
@@ -551,6 +552,7 @@ func TestAzurePipelinesEnvironmentVariables(t *testing.T) {
 		})
 	}
 }
+
 // TestADONetAuthenticationNames covers every value of SqlAuthenticationMethod,
 // the enum behind ADO.Net's Authentication keyword. A typo in any adoNetAuthMap
 // key would leave that method silently unmapped, so each is asserted rather
@@ -619,5 +621,83 @@ func TestAuthenticationNameSurroundingWhitespace(t *testing.T) {
 				t.Errorf("fedAuthWorkflow = %q, want %q", config.fedAuthWorkflow, tst.want)
 			}
 		})
+	}
+}
+
+func TestWorkflowCasing(t *testing.T) {
+	for _, want := range []string{
+		ActiveDirectoryApplication,
+		ActiveDirectoryServicePrincipal,
+		ActiveDirectoryDefault,
+		ActiveDirectoryIntegrated,
+		ActiveDirectoryInteractive,
+		ActiveDirectoryManagedIdentity,
+		ActiveDirectoryMSI,
+		ActiveDirectoryPassword,
+		ActiveDirectoryAzCli,
+		ActiveDirectoryDeviceCode,
+		ActiveDirectoryAzureDeveloperCli,
+		ActiveDirectoryAzurePipelines,
+		ActiveDirectoryEnvironment,
+		ActiveDirectoryWorkloadIdentity,
+		ActiveDirectoryClientAssertion,
+		ActiveDirectoryOnBehalfOf,
+		ActiveDirectoryServicePrincipalAccessToken,
+	} {
+		for _, spelling := range []string{strings.ToLower(want), strings.ToUpper(want), "aCTIVE" + want[len("Active"):]} {
+			t.Run(spelling, func(t *testing.T) {
+				cfg, err := parse("server=localhost;user id=client@tenant;password=Secret;applicationclientid=app;serviceconnectionid=id;systemtoken=token;clientassertion=assertion;userassertion=assertion;fedauth=" + spelling)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cfg.fedAuthWorkflow != want {
+					t.Fatalf("got %q, want %q", cfg.fedAuthWorkflow, want)
+				}
+			})
+		}
+	}
+	_, err := parse("server=localhost;fedauth=unsupported")
+	if err == nil || !strings.Contains(err.Error(), ActiveDirectoryServicePrincipalAccessToken) {
+		t.Fatalf("unexpected diagnostic: %v", err)
+	}
+}
+
+func TestConnectorCredentialCasing(t *testing.T) {
+	for _, tc := range []struct {
+		workflow string
+		want     any
+	}{
+		{"activedirectoryserviceprincipal", (*azidentity.ClientSecretCredential)(nil)},
+		{"ACTIVEDIRECTORYMANAGEDIDENTITY", (*azidentity.ManagedIdentityCredential)(nil)},
+	} {
+		t.Run(tc.workflow, func(t *testing.T) {
+			params, err := msdsn.Parse("server=localhost;user id=client;password=Secret;fedauth=" + tc.workflow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, factory, err := NewConnectorConfig(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cred, err := factory.GetAzureCred(context.Background(), "https://login.microsoftonline.com/organizations")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reflect.TypeOf(cred) != reflect.TypeOf(tc.want) {
+				t.Fatalf("got %T, want %T", cred, tc.want)
+			}
+		})
+	}
+}
+
+func TestSuppliedTokenCasing(t *testing.T) {
+	const token = "aB.Cd-3_="
+	cfg, err := parse("server=localhost;fedauth=aCTiveDirectoryServicePrincipalAccessToken;password=" + token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cfg.provideActiveDirectoryToken(context.Background(), "", "")
+	if err != nil || got != token {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }
