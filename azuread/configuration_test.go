@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
@@ -699,5 +701,38 @@ func TestSuppliedTokenCasing(t *testing.T) {
 	got, err := cfg.provideActiveDirectoryToken(context.Background(), "", "")
 	if err != nil || got != token {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+type loginTestCredential struct{ err error }
+
+func (c *loginTestCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: "test-token"}, c.err
+}
+
+func TestLoginCredentialCallback(t *testing.T) {
+	for _, user := range []string{"client", "client%40uri-tenant"} {
+		params, err := msdsn.Parse("sqlserver://" + user + ":secret@server?fedauth=ActiveDirectoryServicePrincipal")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var received azcore.TokenCredential
+		_, factory, err := NewConnectorConfigWithCredentialCallback(params, func(c azcore.TokenCredential) { received = c })
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := factory.(*azureFedAuthConfig)
+		if _, err := config.GetAzureCred(context.Background(), "https://login.windows.net/server-tenant"); err != nil {
+			t.Fatal(err)
+		}
+		cred := &loginTestCredential{err: errors.New("token failure")}
+		if _, err := config.acquireLoginToken(context.Background(), cred, "sql"); err == nil || received != nil {
+			t.Fatal("published failed credential or suppressed login error")
+		}
+		cred.err = nil
+		token, err := config.acquireLoginToken(context.Background(), cred, "sql")
+		if err != nil || received != cred || token != "test-token" {
+			t.Fatal("failed to return token and publish its credential", err)
+		}
 	}
 }

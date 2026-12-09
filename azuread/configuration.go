@@ -73,6 +73,7 @@ type azureFedAuthConfig struct {
 	disableInstanceDiscovery   bool     // For most credential types
 	tokenFilePath              string   // For WorkloadIdentity
 	sendCertificateChain       bool     // For ClientCertificate
+	onCredential               func(azcore.TokenCredential)
 }
 
 // parse returns a config based on an msdsn-style connection string
@@ -523,6 +524,10 @@ func (p *azureFedAuthConfig) provideActiveDirectoryToken(ctx context.Context, se
 		return "", err
 	}
 
+	return p.acquireLoginToken(ctx, cred, serverSPN)
+}
+
+func (p *azureFedAuthConfig) acquireLoginToken(ctx context.Context, cred azcore.TokenCredential, serverSPN string) (string, error) {
 	scope := serverSPN
 	if !strings.HasSuffix(serverSPN, scopeDefaultSuffix) {
 		scope = serverSPN + scopeDefaultSuffix
@@ -533,5 +538,8 @@ func (p *azureFedAuthConfig) provideActiveDirectoryToken(ctx context.Context, se
 	if err != nil {
 		return "", err
 	}
-	return tk.Token, err
+	if p.onCredential != nil {
+		p.onCredential(cred)
+	}
+	return tk.Token, nil
 }

@@ -50,10 +50,17 @@ func NewConnector(dsn string) (*mssql.Connector, AzureTokenCredentialFactory, er
 }
 
 func NewConnectorConfig(params msdsn.Config) (*mssql.Connector, AzureTokenCredentialFactory, error) {
+	return NewConnectorConfigWithCredentialCallback(params, nil)
+}
+
+// NewConnectorConfigWithCredentialCallback calls onCredential after acquiring a login token.
+// The callback must support concurrent calls if the connector is shared.
+func NewConnectorConfigWithCredentialCallback(params msdsn.Config, onCredential func(azcore.TokenCredential)) (*mssql.Connector, AzureTokenCredentialFactory, error) {
 	config, err := parseConfig(params)
 	if err != nil {
 		return nil, nil, err
 	}
+	config.onCredential = onCredential
 	conn, err := newConnectorConfig(config)
 	if config.fedAuthLibrary == mssql.FedAuthLibraryReserved {
 		return conn, nil, err
