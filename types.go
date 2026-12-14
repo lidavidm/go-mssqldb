@@ -1754,3 +1754,52 @@ func makeGoLangTypePrecisionScale(ti typeInfo) (int64, int64, bool) {
 		panic(fmt.Sprintf("not implemented makeGoLangTypePrecisionScale for type %d", ti.TypeId))
 	}
 }
+
+// Nullable TDS families encode the concrete type in the storage width.
+func systemTypeID(ti typeInfo) (uint8, bool) {
+	switch ti.TypeId {
+	case typeIntN:
+		switch ti.Size {
+		case 1:
+			return typeInt1, true
+		case 2:
+			return typeInt2, true
+		case 4:
+			return typeInt4, true
+		case 8:
+			return typeInt8, true
+		}
+	case typeFltN:
+		switch ti.Size {
+		case 4:
+			return typeFlt4, true
+		case 8:
+			return typeFlt8, true
+		}
+	case typeMoneyN:
+		switch ti.Size {
+		case 4:
+			return typeMoney4, true
+		case 8:
+			return typeMoney, true
+		}
+	case typeDateTimeN:
+		switch ti.Size {
+		case 4:
+			return typeDateTim4, true
+		case 8:
+			return typeDateTime, true
+		}
+	case typeBit:
+		return typeBitN, true
+	case typeDecimal:
+		return typeDecimalN, true
+	case typeNumeric:
+		return typeNumericN, true
+	case typeVarChar:
+		return typeBigVarChar, true
+	case typeInt1, typeInt2, typeInt4, typeInt8, typeBitN, typeFlt4, typeFlt8, typeMoney, typeMoney4, typeDateTim4, typeDateTime, typeDecimalN, typeNumericN, typeGuid, typeDateN, typeTimeN, typeDateTime2N, typeDateTimeOffsetN, typeBigVarBin, typeBigVarChar, typeBigBinary, typeBigChar, typeNVarChar, typeNChar, typeXml, typeUdt, typeText, typeImage, typeNText, typeVariant:
+		return ti.TypeId, true
+	}
+	return 0, false
+}

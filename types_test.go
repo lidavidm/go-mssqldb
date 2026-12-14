@@ -655,3 +655,24 @@ func TestReadPLPType_UnknownLength(t *testing.T) {
 	}
 	assert.Equal(t, payload, gotBytes)
 }
+
+func TestColumnTypeSystemTypeID(t *testing.T) {
+	encrypted := Rows{cols: []columnStruct{{Flags: colFlagEncrypted, cryptoMeta: &cryptoMetadata{typeInfo: typeInfo{TypeId: typeNumericN}}}}}
+	id, valid := encrypted.ColumnTypeSystemTypeID(0)
+	require.True(t, valid)
+	require.Equal(t, uint8(108), id)
+	for _, tc := range []struct {
+		token byte
+		size  int
+		want  byte
+	}{
+		{typeIntN, 1, 48}, {typeIntN, 2, 52}, {typeIntN, 4, 56}, {typeIntN, 8, 127}, {typeFltN, 4, 59}, {typeFltN, 8, 62}, {typeMoneyN, 4, 122}, {typeMoneyN, 8, 60}, {typeDateTimeN, 4, 58}, {typeDateTimeN, 8, 61}, {typeBit, 1, 104}, {typeNumericN, 9, 108}, {typeDecimalN, 9, 106}, {typeIntN, 3, 0}, {typeNull, 0, 0},
+	} {
+		cols := []columnStruct{{ti: typeInfo{TypeId: tc.token, Size: tc.size}}}
+		for _, lookup := range []func(int) (uint8, bool){(&Rows{cols: cols}).ColumnTypeSystemTypeID, (&Rowsq{cols: cols}).ColumnTypeSystemTypeID} {
+			got, ok := lookup(0)
+			require.Equal(t, tc.want != 0, ok)
+			require.Equal(t, tc.want, got)
+		}
+	}
+}

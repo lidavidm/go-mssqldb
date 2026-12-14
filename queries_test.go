@@ -3273,3 +3273,33 @@ func runRollbackCancellationTest(t *testing.T, attempt int) {
 		t.Fatalf("Expected no outstanding transactions; got %d; failed in %d attempts", *retval, attempt)
 	}
 }
+
+func TestNumericSystemTypeIDs(t *testing.T) {
+	db, logger := open(t)
+	defer db.Close()
+	defer logger.StopLogging()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+	err = conn.Raw(func(raw any) error {
+		stmt, err := raw.(driver.ConnPrepareContext).PrepareContext(ctx, "DECLARE @t TABLE(d decimal(10,2), n numeric(10,2)); SELECT d,n,CAST(1 AS decimal(10,2)),CAST(1 AS numeric(10,2)) FROM @t")
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		rows, err := stmt.(driver.StmtQueryContext).QueryContext(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for i, want := range []uint8{106, 108, 106, 108} {
+			got, ok := rows.(interface{ ColumnTypeSystemTypeID(int) (uint8, bool) }).ColumnTypeSystemTypeID(i)
+			if !ok || got != want {
+				return fmt.Errorf("column %d: got %d, want %d", i, got, want)
+			}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+}
