@@ -1592,3 +1592,14 @@ func (r *Rowsq) ColumnTypeNullable(index int) (nullable, ok bool) {
 	ok = true
 	return
 }
+
+// ColumnTypeSystemTypeID returns the SQL Server system type ID represented by
+// the result metadata, or false if the wire type cannot be resolved.
+func (r *Rows) ColumnTypeSystemTypeID(index int) (uint8, bool) {
+	return systemTypeID(r.cols[index].originalTypeInfo())
+}
+
+// ColumnTypeSystemTypeID implements the same metadata lookup as Rows.
+func (r *Rowsq) ColumnTypeSystemTypeID(index int) (uint8, bool) {
+	return systemTypeID(r.cols[index].originalTypeInfo())
+}
