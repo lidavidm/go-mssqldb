@@ -1757,6 +1757,12 @@ func makeGoLangTypePrecisionScale(ti typeInfo) (int64, int64, bool) {
 
 // Nullable TDS families encode the concrete type in the storage width.
 func systemTypeID(ti typeInfo) (uint8, bool) {
+	// MS-TDS 2.2.7.4 COLMETADATA marks timestamp (rowversion) with
+	// UserType 0x50. The same wire type also carries ordinary binary data.
+	if ti.UserType == 0x50 && (ti.TypeId == typeBigBinary || ti.TypeId == typeBigVarBin) {
+		return 189, true
+	}
+
 	switch ti.TypeId {
 	case typeIntN:
 		switch ti.Size {

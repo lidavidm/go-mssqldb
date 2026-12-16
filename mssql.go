@@ -1603,3 +1603,14 @@ func (r *Rows) ColumnTypeSystemTypeID(index int) (uint8, bool) {
 func (r *Rowsq) ColumnTypeSystemTypeID(index int) (uint8, bool) {
 	return systemTypeID(r.cols[index].originalTypeInfo())
 }
+
+// ColumnTypeUserTypeID returns the UserType field from TDS COLMETADATA.
+// Alias IDs are database-specific. Ordinary system types usually return zero.
+func (r *Rows) ColumnTypeUserTypeID(index int) uint32 {
+	return r.cols[index].originalTypeInfo().UserType
+}
+
+// ColumnTypeUserTypeID implements the same metadata lookup as Rows.
+func (r *Rowsq) ColumnTypeUserTypeID(index int) uint32 {
+	return r.cols[index].originalTypeInfo().UserType
+}
