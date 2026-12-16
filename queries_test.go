@@ -3274,7 +3274,7 @@ func runRollbackCancellationTest(t *testing.T, attempt int) {
 	}
 }
 
-func TestNumericSystemTypeIDs(t *testing.T) {
+func TestResultSystemTypeIDs(t *testing.T) {
 	db, logger := open(t)
 	defer db.Close()
 	defer logger.StopLogging()
@@ -3283,7 +3283,9 @@ func TestNumericSystemTypeIDs(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 	err = conn.Raw(func(raw any) error {
-		stmt, err := raw.(driver.ConnPrepareContext).PrepareContext(ctx, "DECLARE @t TABLE(d decimal(10,2), n numeric(10,2)); SELECT d,n,CAST(1 AS decimal(10,2)),CAST(1 AS numeric(10,2)) FROM @t")
+		stmt, err := raw.(driver.ConnPrepareContext).PrepareContext(ctx, `DECLARE @t TABLE(d decimal(10,2), n numeric(10,2), rv rowversion, b binary(8), v varbinary(8), sn sysname, nv nvarchar(128));
+DECLARE @s TABLE(ts timestamp);
+SELECT d,n,CAST(1 AS decimal(10,2)),CAST(1 AS numeric(10,2)),rv,b,v,ts,sn,nv FROM @t CROSS JOIN @s`)
 		if err != nil {
 			return err
 		}
@@ -3293,8 +3295,15 @@ func TestNumericSystemTypeIDs(t *testing.T) {
 			return err
 		}
 		defer rows.Close()
-		for i, want := range []uint8{106, 108, 106, 108} {
-			got, ok := rows.(interface{ ColumnTypeSystemTypeID(int) (uint8, bool) }).ColumnTypeSystemTypeID(i)
+		meta := rows.(interface {
+			ColumnTypeSystemTypeID(int) (uint8, bool)
+			ColumnTypeUserTypeID(int) uint32
+		})
+		if meta.ColumnTypeUserTypeID(8) != 256 || meta.ColumnTypeUserTypeID(9) != 0 {
+			return fmt.Errorf("unexpected sysname and nvarchar user type IDs: %d, %d", meta.ColumnTypeUserTypeID(8), meta.ColumnTypeUserTypeID(9))
+		}
+		for i, want := range []uint8{106, 108, 106, 108, 189, 173, 165, 189, 231, 231} {
+			got, ok := meta.ColumnTypeSystemTypeID(i)
 			if !ok || got != want {
 				return fmt.Errorf("column %d: got %d, want %d", i, got, want)
 			}

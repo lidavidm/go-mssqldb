@@ -676,3 +676,19 @@ func TestColumnTypeSystemTypeID(t *testing.T) {
 		}
 	}
 }
+
+func TestRowversionSystemTypeID(t *testing.T) {
+	cols := []columnStruct{
+		{ti: typeInfo{TypeId: typeBigBinary, Size: 8, UserType: 0x50}},
+		{ti: typeInfo{TypeId: typeBigVarBin, Size: 8, UserType: 0x50}},
+		{ti: typeInfo{TypeId: typeBigBinary, Size: 8}},
+		{ti: typeInfo{TypeId: typeBigVarBin, Size: 8}},
+	}
+	for _, lookup := range []func(int) (uint8, bool){(&Rows{cols: cols}).ColumnTypeSystemTypeID, (&Rowsq{cols: cols}).ColumnTypeSystemTypeID} {
+		for i, want := range []uint8{189, 189, 173, 165} {
+			id, ok := lookup(i)
+			require.True(t, ok)
+			require.Equal(t, want, id)
+		}
+	}
+}
