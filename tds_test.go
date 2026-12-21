@@ -37,7 +37,7 @@ func TestConstantsDefined(t *testing.T) {
 	// These constants are part of the spec but not yet used.
 	for _, b := range []byte{
 		featExtSESSIONRECOVERY, featExtGLOBALTRANSACTIONS,
-		featExtAZURESQLSUPPORT, featExtDATACLASSIFICATION, featExtUTF8SUPPORT,
+		featExtAZURESQLSUPPORT, featExtDATACLASSIFICATION,
 	} {
 		if b == 0 {
 			t.Fail()
@@ -1174,4 +1174,59 @@ func TestDialSqlConnectionCustomDialer(t *testing.T) {
 	sqlDialer, _ = msdsn.ProtocolDialers["tcp"].(MssqlProtocolDialer)
 	_, err = sqlDialer.DialSqlConnection(ctx, connector, &params)
 	assert.Error(t, err, "dialer should not be used to resolve dns if not a host dialer")
+}
+
+func TestUTF8Login(t *testing.T) {
+	for _, encryption := range []msdsn.Encryption{msdsn.EncryptionOff, msdsn.EncryptionStrict} {
+		l, err := prepareLogin(context.Background(), &Connector{}, msdsn.Config{Encryption: encryption}, nil, nil, &featureExtFedAuth{}, 4096)
+		if assert.NoError(t, err) {
+			assert.Equal(t, []byte{0x0a, 1, 0, 0, 0, 1, 0xff}, l.FeatureExt.toBytes())
+		}
+	}
+	// Decoding uses the column collation. The optional ACK should be
+	// consumed without interfering with other login extensions.
+	for _, ack := range [][]byte{{0xff}, {0x0a, 1, 0, 0, 0, 1, 0xff}} {
+		r := makeFinalBuf(ack)
+		parseFeatureExtAck(r)
+		assert.Equal(t, len(ack), r.rpos)
+	}
+}
+
+func TestUTF8ResultMetadata(t *testing.T) {
+	db, logger := open(t)
+	defer db.Close()
+	defer logger.StopLogging()
+	var available int
+	if !assert.NoError(t, db.QueryRow("SELECT COUNT(*) FROM sys.fn_helpcollations() WHERE name = 'Latin1_General_100_BIN2_UTF8'").Scan(&available)) {
+		return
+	}
+	if available == 0 {
+		t.Skip("UTF-8 collations unavailable")
+	}
+	rows, err := db.Query(`SELECT
+ CAST(N'🚢é' COLLATE Latin1_General_100_BIN2_UTF8 AS varchar(5000)),
+ CAST(N'🚢é' COLLATE Latin1_General_100_BIN2_UTF8 AS varchar(max)),
+ N'🚢é'`)
+	if !assert.NoError(t, err) {
+		return
+	}
+	defer rows.Close()
+	cols, err := rows.ColumnTypes()
+	if !assert.NoError(t, err) || !assert.Len(t, cols, 3) {
+		return
+	}
+	assert.Equal(t, "VARCHAR", cols[0].DatabaseTypeName())
+	length, ok := cols[0].Length()
+	assert.True(t, ok)
+	assert.Equal(t, int64(5000), length)
+	assert.Equal(t, "VARCHAR", cols[1].DatabaseTypeName())
+	assert.Equal(t, "NVARCHAR", cols[2].DatabaseTypeName())
+	var bounded, large, unicode string
+	if assert.True(t, rows.Next()) {
+		assert.NoError(t, rows.Scan(&bounded, &large, &unicode))
+		assert.Equal(t, "🚢é", bounded)
+		assert.Equal(t, "🚢é", large)
+		assert.Equal(t, "🚢é", unicode)
+	}
+	assert.NoError(t, rows.Err())
 }
