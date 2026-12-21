@@ -168,6 +168,10 @@ func (b *Bulk) sendBulkCommand(ctx context.Context) (err error) {
 			col_defs.WriteString(", ")
 		}
 		col_defs.WriteString(q.ID(col.ColName) + " " + makeDecl(col.transport))
+		if (col.transport.TypeId == typeBigVarChar || col.transport.TypeId == typeBigChar) && col.transport.Collation.IsUTF8() {
+			// INSERT BULK otherwise interprets the bytes in the database default code page.
+			col_defs.WriteString(" COLLATE Latin1_General_100_BIN2_UTF8")
+		}
 	}
 
 	//options

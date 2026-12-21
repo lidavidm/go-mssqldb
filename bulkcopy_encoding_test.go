@@ -153,6 +153,7 @@ func TestBulkVarcharEncoding(t *testing.T) {
 		{"overflow", "varchar(1) COLLATE SQL_Latin1_General_CP1_CI_AS", "éé", "", nil, true},
 		{"PLP_overflow", "varchar(4001) COLLATE SQL_Latin1_General_CP1_CI_AS", strings.Repeat("é", 4002), "", nil, true},
 		{"utf8", "varchar(6) COLLATE Latin1_General_100_CI_AS_SC_UTF8", "🚢é", "🚢é", []byte("🚢é"), false},
+		{"utf8_char", "char(6) COLLATE Latin1_General_100_CI_AS_SC_UTF8", "🚢é", "🚢é", []byte("🚢é"), false},
 		{"utf8_pair_boundary", "varchar(4) COLLATE Latin1_General_100_CI_AS_SC_UTF8", "𠀀", "𠀀", []byte("𠀀"), false},
 		{"utf8_pair_overflow", "varchar(3) COLLATE Latin1_General_100_CI_AS_SC_UTF8", "𠀀", "", nil, true},
 		{"utf16_pair_boundary", "nvarchar(2) COLLATE Latin1_General_100_CI_AS_SC", "𝄞", "𝄞", []byte{0x34, 0xd8, 0x1e, 0xdd}, false},

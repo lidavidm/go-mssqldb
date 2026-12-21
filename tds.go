@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -487,7 +489,8 @@ func (e featureExts) toBytes() []byte {
 		return nil
 	}
 	var d []byte
-	for featureID, f := range e.features {
+	for _, featureID := range slices.Sorted(maps.Keys(e.features)) {
+		f := e.features[featureID]
 		featureData := f.toBytes()
 
 		hdr := make([]byte, 5)
@@ -1095,6 +1098,9 @@ func prepareLogin(ctx context.Context, c *Connector, p msdsn.Config, logger Cont
 		ClientPID:      uint32(os.Getpid()),
 	}
 	getClientId(&l.ClientID)
+	if err := l.FeatureExt.Add(featureExtUTF8{}); err != nil {
+		return nil, err
+	}
 	if p.ColumnEncryption {
 		_ = l.FeatureExt.Add(&featureExtColumnEncryption{})
 	}
@@ -1480,3 +1486,10 @@ func getClientId(mac *[6]byte) {
 		}
 	}
 }
+
+// MS-TDS 2.2.6.4. Allow the server to return UTF-8 varchar columns
+// directly instead of converting them to nvarchar for older clients.
+type featureExtUTF8 struct{}
+
+func (featureExtUTF8) featureID() byte { return featExtUTF8SUPPORT }
+func (featureExtUTF8) toBytes() []byte { return []byte{1} }
